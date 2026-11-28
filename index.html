@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="spritz: a radio with one programme, filtered french house, the same for everyone who tunes in.">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>spritz</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500&display=swap">
+<style>
+/* Layout: one quiet column of words over a full-screen drawing. There is nothing to set: the whole middle of the page tunes in and out. Top right, the number of the tide on air and how far into its half hour it is, the same on every screen. The drawing is a tide gauge: a bright line of water that stands where the tide is, and under it the lines the music has left, sinking. */
+:root{
+  --bg:#000000; --ink:#EFE8D6; --mute:#8C877E; --line:#1C1C1C; --amber:#F4C531; --wine:#E1352B; --orange:#F07A21; --night:#F07A21;
+  --font:"Helvetica Neue","IBM Plex Sans",Helvetica,Arial,sans-serif;
+  color-scheme:dark;
+}
+html,body{background:var(--bg)}
+body{color:var(--ink);font-family:var(--font);font-weight:400;font-size:16px;line-height:1.4;font-variant-numeric:tabular-nums;
+  padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px));padding-block:16px 28px}
+.wrap{max-width:540px;margin:0 auto;display:flex;flex-direction:column;gap:20px;position:relative;z-index:1;min-height:calc(100vh - 44px);min-height:calc(100dvh - 44px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
+.cap,.foot{text-shadow:0 0 10px var(--bg),0 0 3px var(--bg)}
+#dial{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;display:block}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+header{display:flex;justify-content:space-between;align-items:baseline}
+h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
+.titleblock{display:flex;flex-direction:column;gap:2px}
+.tag{font-size:.78rem;color:var(--mute);letter-spacing:.02em}
+#clock{color:var(--mute);font-size:.95rem}
+.side{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+#tideNo{font-size:.78rem;color:var(--mute);letter-spacing:.02em}
+
+.stage{display:block;width:100%;flex:1;min-height:36vh;position:relative;-webkit-tap-highlight-color:transparent}
+.stage:focus-visible{outline:1px solid var(--amber);outline-offset:3px}
+#tap{position:absolute;left:50%;top:22%;transform:translate(-50%,-50%);font-weight:300;font-size:1.9rem;letter-spacing:-.02em;
+  color:var(--mute);pointer-events:none}
+
+.cap{display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:-6px;text-align:center;min-height:4.4rem}
+#nowA{font-weight:300;font-size:1.9rem;letter-spacing:-.02em}
+#nowB{color:var(--mute);font-size:.92rem;text-transform:lowercase}
+.hint{font-size:.88rem;color:var(--mute);margin:6px auto 0;max-width:42ch;text-align:center}
+
+.foot{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 8px;padding-inline:0!important;padding:6px 16px 0;font-size:.8rem;letter-spacing:.04em;color:var(--mute)}
+.foot a{color:inherit;text-decoration:none;border-bottom:1px solid transparent;padding-bottom:1px}
+.foot a:hover,.foot a:focus-visible{color:var(--amber);border-bottom-color:currentColor;outline:none}
+</style>
+</head>
+<body>
+
+<canvas id="dial" aria-hidden="true"></canvas>
+<div class="wrap">
+  <header>
+    <div class="titleblock">
+      <h1>spritz</h1>
+      <span class="tag">an endless flow of filtered house</span>
+    </div>
+    <div class="side">
+      <span id="clock">00:00</span>
+      <span id="tideNo">tide</span>
+    </div>
+  </header>
+
+  <button class="stage" id="toggle" type="button" aria-pressed="false" aria-label="Tune in">
+    <span id="tap">tune in</span>
+  </button>
+
+  <div class="cap">
+    <span id="nowA" hidden>f min</span>
+    <span id="nowB" hidden>track 1, bar 1 of 96 at 120 bpm</span>
+    <p class="hint" id="hint">Always on air. Tides rise from a muffled groove into raw filter house and fall back. Everything is generated in real time. Everything is in sync worldwide, even when offline.</p>
+  </div>
+
+  <footer class="foot"><a href="https://github.com/phonk/spritz">source on github</a><span aria-hidden="true">·</span><a href="https://phonk.github.io/" target="_blank" rel="noopener">phonk</a><span aria-hidden="true">·</span><a href="https://alessandrobonino.com/" target="_blank" rel="noopener">alessandro bonino</a></footer>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  /* a broadcast: everyone who tunes in must hear the same thing, so nothing that decides what is played is left to chance.
+     every tide (half an hour of the clock, the same for the whole world) has a number, and that number is the seed of
+     everything in it. there are three streams of numbers: one for what happens bar by bar (which track comes next, how
+     its patterns change), which has to be replayed from the start of the tide by whoever arrives late; one that starts
+     again at every step, for what happens inside it; and one per track, for the small differences in how it sounds */
+  const TIDE = 1800;
+  const mix32 = (a, b) => { let v = Math.imul(a ^ 0x9E3779B9, 0x85EBCA6B) ^ Math.imul(b + 0x7F4A7C15 | 0, 0xC2B2AE35); v ^= v >>> 15; v = Math.imul(v, 0x2C1B3C6D); v ^= v >>> 12; v = Math.imul(v, 0x297A2D39); return (v ^ v >>> 15) | 0; };
+  const stream = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  let K = 0, barRng = stream(1), RNG = barRng;
+  const rnd = (a, b) => a + RNG() * (b - a);
+  const pick = a => a[Math.floor(RNG() * a.length)];
+  const chance = p => RNG() < p;
+  const withRng = (r, fn) => { const keep = RNG; RNG = r; try { return fn(); } finally { RNG = keep; } };
+  const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const ss = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+  const KEYS = ['c', 'c♯', 'd', 'e♭', 'e', 'f', 'f♯', 'g', 'a♭', 'a', 'b♭', 'b'];
+  /* no chord changes: a track sits on one minor key and lives on riffs. the notes are the minor pentatonic, with the
+     flat fifth now and then */
+  const PENT = [0, 3, 5, 7, 10];
+  /* where in a bar the chopped stab is hit (velocities, sixteenths) */
+  const LOOPS = [
+    [1, 0, 0, .6, 0, 0, .8, 0, 0, 0, .7, 0, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0, .8, 0, 0, 0, 1, 0, 0, 0, .8, 0],
+    [0, 0, 1, .5, 0, 0, 1, .5, 0, 0, 1, .5, 0, 0, 1, .5], [.9, 0, 0, .7, 0, 0, .7, 0, 0, .9, 0, 0, .7, 0, .6, 0],
+    [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+  ];
+  /* the stab is one hard chord: a fifth with its octave, or a plain minor */
+  const STABS = [[0, 7, 12], [0, 7, 12, 19], [0, 3, 7], [0, 3, 7, 12]];
+
+  let ac = null, mix, master, bed, noiseBuf, crackleBuf, irBuf;
+  let decks = [], cur = 0, curL = 96, curT = 16, trackNo = 0;
+  let step = 0, nextTime = 0, baseBpm = 114, t0 = 0, bpmNow = 114;
+  let playing = false, worker = null, fallbackTimer = null, silentEl = null;
+  /* the tide: 0 is onde, 1 is nebbia */
+  let x = 0.04, dry = false;
+  const events = [];
+
+  /* ---------- raw material ---------- */
+  function makeNoise(seconds) {
+    const b = ac.createBuffer(1, ac.sampleRate * seconds, ac.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+  }
+  function makeCrackle(seconds) {
+    const b = ac.createBuffer(1, ac.sampleRate * seconds, ac.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() < 0.0005 ? (Math.random() * 2 - 1) : 0;
+    return b;
+  }
+  function makeImpulse(seconds) {
+    const sr = ac.sampleRate, n = Math.floor(sr * seconds), b = ac.createBuffer(2, n, sr);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c); let y = 0;
+      for (let i = Math.floor(sr * 0.018); i < n; i++) {
+        const t = i / sr, v = (Math.random() * 2 - 1) * Math.exp(-t * 0.9);
+        const a = 0.5 * Math.exp(-t * 0.75) + 0.05;   /* the tail gets darker as it dies */
+        y += a * (v - y); d[i] = y;
+      }
+    }
+    return b;
+  }
+  function tanhCurve(k, out) {
+    const c = new Float32Array(1025);
+    for (let i = 0; i < 1025; i++) c[i] = Math.tanh((i / 512 - 1) * k) * out;
+    return c;
+  }
+
+  /* ---------- a deck: one track, with everything it may need at either end of the tide ---------- */
+  class Deck {
+    constructor(i) {
+      this.i = i; this.keep = [];
+      withRng(stream(mix32(K, 7000 + i)), () => this.wire());
+      this.track = null; this.voices = []; this.live = []; this.inAt = null; this.outAt = null;
+    }
+    wire() {
+      const g = v => { const n = ac.createGain(); n.gain.value = v; return n; };
+      const bq = (type, f, q) => { const n = ac.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
+      const lfo = (f, depth, target) => { const o = ac.createOscillator(); o.frequency.value = f; const og = g(depth); o.connect(og); og.connect(target); o.start(); this.keep.push(o); };
+      this.g = g; this.bq = bq;
+      this.out = g(0); this.lp = bq('lowpass', 18000, 0.7); this.pre = g(1);
+      /* glue: the whole record is squeezed and dirtied a little, the way it was */
+      const glue = ac.createDynamicsCompressor(); glue.threshold.value = -20; glue.knee.value = 6; glue.ratio.value = 3.5; glue.attack.value = 0.006; glue.release.value = 0.12;
+      const grit = ac.createWaveShaper(); grit.curve = tanhCurve(1.0, 0.9); grit.oversample = '2x';
+      const glueOut = g(0.8);
+      this.pre.connect(glue); glue.connect(grit); grit.connect(glueOut); glueOut.connect(this.lp); this.lp.connect(this.out); this.out.connect(mix);
+      /* the drums and the music each go through their own filter: the tide opens them */
+      this.drum = g(1); this.drumF = bq('lowpass', 18000, 1.2); this.drum.connect(this.drumF); this.drumF.connect(this.pre);
+      this.duck = g(1); this.musF = bq('lowpass', 18000, 2.5); this.duck.connect(this.musF); this.musF.connect(this.pre);
+
+      /* the stab: one resonant filter that breathes over many bars, then a phaser */
+      this.loopIn = g(1); this.loopF = bq('lowpass', 600, 8);
+      this.loopIn.connect(this.loopF);
+      const phDepth = g(800); { const o = ac.createOscillator(); o.frequency.value = rnd(0.08, 0.2); o.connect(phDepth); o.start(); this.keep.push(o); }
+      let node = this.loopF;
+      for (let k = 0; k < 6; k++) { const ap = bq('allpass', 600 + k * 420, 0.6); phDepth.connect(ap.frequency); node.connect(ap); node = ap; }
+      this.loopOut = g(0.8); { const d = g(0.6); this.loopF.connect(d); d.connect(this.loopOut); const w = g(0.6); node.connect(w); w.connect(this.loopOut); }
+      this.loopOut.connect(this.duck);
+
+      /* the hats go through a slow flanger, as on the record */
+      this.hatBus = g(1); { const fl = ac.createDelay(0.05); fl.delayTime.value = 0.004; lfo(rnd(0.05, 0.12), 0.0032, fl.delayTime);
+        const fg = g(0.55), fb = g(0.45); this.hatBus.connect(this.drum); this.hatBus.connect(fl); fl.connect(fg); fg.connect(this.drum); fl.connect(fb); fb.connect(fl); }
+
+      /* the drone under it all, and what the drawing reads */
+      this.padBus = g(1); this.padOut = g(1); this.padBus.connect(this.padOut); this.padOut.connect(this.duck);
+      /* the bass goes in clean, after the glue and its grit, so nothing pushes it into distortion */
+      this.bassBus = g(1); this.bassBus.connect(this.lp);
+
+      this.delay = ac.createDelay(2.5);
+      this.delaySend = g(0.25); this.fb = g(0.3);
+      const fbHP = bq('highpass', 400, -3); this.fbLP = bq('lowpass', 3000, -3);
+      const delayOut = g(0.55);
+      this.pan = ac.createStereoPanner ? ac.createStereoPanner() : g(1);
+      this.loopOut.connect(this.delaySend);
+      this.delaySend.connect(this.delay);
+      this.delay.connect(fbHP); fbHP.connect(this.fbLP); this.fbLP.connect(this.fb); this.fb.connect(this.delay);
+      this.delay.connect(delayOut); delayOut.connect(this.pan); this.pan.connect(this.duck);
+      if (this.pan.pan) lfo(rnd(0.05, 0.1), 0.5, this.pan.pan);
+      this.rev = ac.createConvolver(); this.rev.buffer = irBuf;
+      this.revSend = g(0.15); this.revIn = g(1); this.revIn.connect(this.rev);
+      { const o = g(0.35); this.rev.connect(o); o.connect(this.duck); }
+      [[this.padOut, 0.5], [this.loopOut, 0.12]].forEach(([n, v]) => { const s = g(v); n.connect(s); s.connect(this.revIn); });
+      this.roomIn = g(1); this.roomIn.connect(this.revIn);
+    }
+
+    load(tr, bar, t, fadeBars, barDur, first, serial) {
+      this.track = tr; this.startBar = bar; this.dubOut = false; this.serial = serial;
+      this.kickFrom = bar + (first ? 4 : fadeBars); this.kickUntil = Infinity;
+      const fade = Math.max(fadeBars, 2) * barDur;
+      this.inAt = { t, dur: first ? 3 * barDur : fade, fdur: first ? 8 * barDur : fade, f0: first ? 300 : 220, sd: barDur / 16 }; this.outAt = null;
+      if (!dry) this.sound(t);
+    }
+    sound(t) {
+      const tr = this.track; if (!tr) return;
+      const a = this.inAt, o = this.out.gain, f = this.lp.frequency, p = clamp((t - a.t) / a.dur, 0, 1), q = clamp((t - a.t) / a.fdur, 0, 1);
+      o.cancelScheduledValues(t); o.setValueAtTime(Math.max(0.0001, p), t); if (p < 1) o.linearRampToValueAtTime(1, a.t + a.dur);
+      f.cancelScheduledValues(t); f.setValueAtTime(a.f0 * Math.pow(18000 / a.f0, q), t); if (q < 1) f.exponentialRampToValueAtTime(18000, a.t + a.fdur);
+      this.delay.delayTime.cancelScheduledValues(t); this.delay.delayTime.setValueAtTime(tr.delaySteps * a.sd, t);
+      this.fb.gain.cancelScheduledValues(t); this.fb.gain.setValueAtTime(tr.fb, t);
+      this.fbLP.frequency.setValueAtTime(tr.fbTone, t);
+      this.delaySend.gain.setValueAtTime(tr.delaySend, t); this.revSend.gain.setValueAtTime(tr.revSend, t);
+      this.loopF.Q.setValueAtTime(tr.loopQ, t);
+      withRng(stream(mix32(K, 9000 + this.serial)), () => this.startVoices(t));
+      if (this.outAt) this.fadeOut(t);
+    }
+    /* the drone: root, fifth and octave, slow, quiet, no third to clash with anything */
+    startVoices(t) {
+      const tr = this.track, g = this.g, bq = this.bq;
+      this.voices = []; this.live = [];
+      [[-12, 0.5], [0, 1], [7, 0.8], [12, 0.6]].forEach(([n, w], k) => {
+        const f = bq('lowpass', tr.padCut, 0.8), vg = g(0.024 * w);
+        const per = rnd(14, 34), ts = t + rnd(0, per * 0.5);
+        const lf = ac.createOscillator(), lg = g(0.02 * w); lf.frequency.value = 1 / per; lf.connect(lg); lg.connect(vg.gain); lf.start(ts);
+        const oscs = [-1, 1].map(s => { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(tr.base + n); o.detune.value = s * rnd(6, 12); o.connect(f); o.start(t); return o; });
+        f.connect(vg); vg.connect(this.padBus);
+        this.voices.push({ n, per, ts, f, oscs }); this.live.push(lf, ...oscs);
+      });
+    }
+    beginOut(bar, t, halfBars, barDur) {
+      this.kickUntil = bar; this.dubOut = true; this.outAt = { t, hs: halfBars * barDur, barDur };
+      if (!dry) this.fadeOut(t);
+    }
+    fadeOut(t) {
+      const a = this.outAt, o = this.out.gain, f = this.lp.frequency, t1 = a.t + a.hs * 0.5, t2 = a.t + a.hs + 2 * a.barDur;
+      const lv = t <= t1 ? lerp(1, 0.75, clamp((t - a.t) / (t1 - a.t), 0, 1)) : lerp(0.75, 0.0001, clamp((t - t1) / (t2 - t1), 0, 1));
+      o.cancelScheduledValues(t); o.setValueAtTime(lv, t); if (t < t1) o.linearRampToValueAtTime(0.75, t1); o.linearRampToValueAtTime(0.0001, Math.max(t2, t + 0.05));
+      const q = clamp((t - a.t) / a.hs, 0, 1);
+      f.cancelScheduledValues(t); f.setValueAtTime(18000 * Math.pow(250 / 18000, q), t); if (q < 1) f.exponentialRampToValueAtTime(250, a.t + a.hs);
+    }
+    end(t) {
+      if (!dry) this.hush(t + 3 * 60 / bpmNow * 4);
+      this.live = []; this.voices = []; this.track = null;
+    }
+    hush(t) { this.live.forEach(n => { try { n.stop(t); } catch (e) {} }); this.live = []; this.voices = []; }
+    retire(t) {
+      this.out.gain.cancelScheduledValues(t); this.out.gain.setTargetAtTime(0, t, 2.5);
+      this.hush(t + 14); this.keep.forEach(o => { try { o.stop(t + 15); } catch (e) {} });
+      setTimeout(() => { try { this.out.disconnect(); } catch (e) {} }, 16000);
+    }
+    /* while two records are playing, only one of them carries the notes: the old one until it starts to leave, then
+       the new one. the drums may overlap; two keys never sound together */
+    owns() {
+      const o = decks[1 - this.i];
+      if (!o || !o.track) return true;
+      if (this.dubOut) return false;
+      return !(o.startBar < this.startBar && !o.dubOut);
+    }
+
+    /* the top of each bar: the filters. the tide decides how open the record is, and on top of that the track has its
+       own long sweeps, closing before a break and thrown open after it */
+    settle(bar, t, sd) {
+      const tr = this.track; if (!tr) return;
+      const rb = bar - this.startBar, tt = t - t0;
+      const brk = tr.breaks.has(rb), pre = tr.breaks.has(rb + 1) || tr.breaks.has(rb + 2) || tr.breaks.has(rb + 3) || tr.breaks.has(rb + 4);
+      const sw = 0.5 + 0.5 * Math.sin(2 * Math.PI * rb / tr.sweepBars + tr.sweepPh);
+      const open = ss(0.15, 0.75, x);                                   // 0: heard through a wall, 1: wide open
+      let mus = 380 * Math.pow(2, 5.6 * open) * Math.pow(2, -tr.sweepDepth * (1 - sw) * (0.4 + 0.6 * open));
+      if (brk) mus = 300 * Math.pow(2, 6 * ((rb % 4 + 1) / 4)); else if (pre) mus *= 0.5;
+      this.musF.frequency.setTargetAtTime(clamp(mus, 200, 18000), t, brk ? 0.6 : 1.5);
+      this.drumF.frequency.setTargetAtTime(clamp(900 * Math.pow(2, 4.5 * open), 600, 18000), t, 2);
+      let cut = tr.loopCut * Math.pow(2, tr.loopDepth * (0.5 + 0.5 * Math.sin(2 * Math.PI * rb / tr.loopBars + tr.loopPh)));
+      this.loopF.frequency.setTargetAtTime(clamp(cut, 150, 9000), t, 1.4);
+      this.voices.forEach(v => v.f.frequency.setTargetAtTime(tr.padCut * Math.pow(2, 0.5 * Math.sin(tt / tr.p2)), t, 1.5));
+      const own = this.owns() ? 1 : 0, tau = own !== this.owned ? 0.04 : 2; this.owned = own;
+      this.padOut.gain.setTargetAtTime(own * lerp(1, 0.25, ss(0.3, 0.7, x)), t, tau);
+      this.loopOut.gain.setTargetAtTime(own * (tr.hasStab ? 0.8 * ss(0.45, 0.75, x) : 0), t, tau);
+      this.delay.delayTime.setTargetAtTime(tr.delaySteps * sd, t, 0.6);
+    }
+    playStep(bar, s, t, sd) {
+      const tr = this.track; if (!tr) return;
+      const rb = bar - this.startBar;
+      if (s === 0) this.settle(bar, t, sd);
+      const ts = t + (s % 2 ? tr.swing * sd : 0);
+      const low = bar >= this.kickFrom && bar < this.kickUntil && !tr.breaks.has(rb), own = this.owns();
+      const ph = Math.floor(rb / 8), drums = ss(0.12, 0.4, x);
+      if (low && s % 4 === 0 && drums > 0.02) this.kick(t, tr, lerp(0.6, 1, drums));
+      if (low && (s === 4 || s === 12) && x > 0.3 && !tr.noClap.has(ph)) this.clap(t, tr, ss(0.3, 0.55, x));
+      if (!tr.hatsOff.has(ph) && drums > 0.02) {
+        if (s % 4 === 2 && x > 0.35 && low) this.hat(ts, tr.openLevel * ss(0.35, 0.6, x), tr.openDecay);
+        else if (tr.hatMask[s] && chance(tr.hatMask[s])) this.hat(ts, tr.hatLevel * (s % 2 ? 0.55 : 1) * rnd(0.7, 1) * drums, 0.035);
+      }
+      if (tr.ride && x > 0.65 && low && s % 2 === 0 && !tr.hatsOff.has(ph)) this.ride(ts, tr);
+      /* the riffs: two bars each, the bass always, the acid line once the tide is up, in and out by phrases */
+      const r = (rb % 2) * 16 + s;
+      const bn = tr.bassRiff[r];
+      if (own && bn && (low || x < 0.35)) this.bass(ts, sd, tr, bn);
+      const vel = tr.stab[rb % 2][s];
+      if (own && tr.hasStab && vel > 0 && x > 0.45 && chance(0.9)) this.stab(ts, vel, tr);
+    }
+
+    /* a 909: a sine that drops fast, a click, pushed into a soft clip */
+    kick(t, tr, lv) {
+      const o = ac.createOscillator(), gn = ac.createGain(), sh = ac.createWaveShaper(); sh.curve = tanhCurve(1.6, 0.95);
+      o.frequency.setValueAtTime(tr.kickTune * 4.2, t); o.frequency.exponentialRampToValueAtTime(tr.kickTune * 1.5, t + 0.025); o.frequency.exponentialRampToValueAtTime(tr.kickTune, t + 0.12);
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.9 * lv, t + 0.002); gn.gain.setTargetAtTime(0, t + 0.03, tr.kickDecay / 3);
+      o.connect(gn); gn.connect(sh); sh.connect(this.drum); o.start(t); o.stop(t + tr.kickDecay + 0.1);
+      { const src = ac.createBufferSource(); src.buffer = noiseBuf; const bp = this.bq('bandpass', 4000, 0.8), cg = ac.createGain();
+        cg.gain.setValueAtTime(0.25 * lv, t); cg.gain.exponentialRampToValueAtTime(0.0005, t + 0.008); src.connect(bp); bp.connect(cg); cg.connect(this.drum); src.start(t, Math.random() * 1.5, 0.02); }
+      const depth = tr.pumpDepth * lv;
+      this.duck.gain.cancelScheduledValues(t); this.duck.gain.setTargetAtTime(1 - depth, t, 0.004); this.duck.gain.setTargetAtTime(1, t + 0.03, tr.pump);
+      if (bed) { bed.gain.setTargetAtTime(1 - 0.5 * lv, t, 0.004); bed.gain.setTargetAtTime(1, t + 0.04, 0.12); }
+      events.push({ t, kind: 'kick', lv }); say('kick', lv);
+    }
+    clap(t, tr, lv) {
+      for (let k = 0; k < 4; k++) {
+        const src = ac.createBufferSource(); src.buffer = noiseBuf;
+        const bp = this.bq('bandpass', tr.clapTone, 1.3), hp = this.bq('highpass', 600, 0.7), gn = ac.createGain(), tk = t + k * 0.011;
+        gn.gain.setValueAtTime(0, tk); gn.gain.linearRampToValueAtTime(0.9 * lv, tk + 0.001); gn.gain.exponentialRampToValueAtTime(0.0005, tk + (k === 3 ? 0.19 : 0.01));
+        src.connect(bp); bp.connect(hp); hp.connect(gn); gn.connect(this.drum); { const s2 = this.g(0.3); gn.connect(s2); s2.connect(this.roomIn); }
+        src.start(tk, Math.random() * 1.5, 0.25);
+      }
+    }
+    /* hats the way the machines made them: six square waves at odd ratios, through a band and a high pass */
+    metal(t, level, decay, band, hpF, bus) {
+      const bp = this.bq('bandpass', band, 0.9), hp = this.bq('highpass', hpF, 0.7), gn = ac.createGain();
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(level, t + 0.001); gn.gain.exponentialRampToValueAtTime(0.0005, t + decay);
+      for (const r of [2, 3, 4.16, 5.43, 6.79, 8.21]) { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = 182 * r; o.connect(bp); o.start(t); o.stop(t + decay + 0.02); }
+      bp.connect(hp); hp.connect(gn); gn.connect(bus);
+    }
+    hat(t, level, decay) { this.metal(t, level, decay, 10000, 7000, this.hatBus); }
+    ride(t, tr) { this.metal(t, tr.hatLevel * 0.5 * (t % 2 ? 1 : 0.8), 0.45, 7500, 4500, this.hatBus); }
+    /* the bass riff: saw and square, a resonant filter snapping open on accents, a little glide */
+    bass(t, sd, tr, n) {
+      const m = tr.bassBase + n.n, f = mtof(m), len = sd * n.len * 0.92;
+      const o = ac.createOscillator(), o2 = ac.createOscillator(), lp = ac.createBiquadFilter(), gn = ac.createGain(), m2 = ac.createGain();
+      o.type = tr.bassWave; o2.type = 'square'; m2.gain.value = 0.45;
+      if (n.glide && this.lastBass) { o.frequency.setValueAtTime(this.lastBass, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.05); o2.frequency.setValueAtTime(this.lastBass / 2, t); o2.frequency.exponentialRampToValueAtTime(f / 2, t + 0.05); }
+      else { o.frequency.value = f; o2.frequency.value = f / 2; }
+      this.lastBass = f;
+      lp.type = 'lowpass'; lp.Q.value = tr.bassQ;
+      const cut = tr.bassCut * (n.acc ? 1.8 : 1);
+      lp.frequency.setValueAtTime(cut * 2, t); lp.frequency.exponentialRampToValueAtTime(cut, t + tr.bassEnv);
+      const bv = (n.acc ? 0.11 : 0.085) * lerp(0.75, 1, ss(0.3, 0.6, x));
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(bv, t + 0.004); gn.gain.setValueAtTime(bv * 0.85, t + len); gn.gain.setTargetAtTime(0, t + len, 0.015);
+      o.connect(lp); o2.connect(m2); m2.connect(lp); lp.connect(gn); gn.connect(this.bassBus);
+      o.start(t); o2.start(t); o.stop(t + len + 0.2); o2.stop(t + len + 0.2);
+      if (n.acc) events.push({ t, kind: 'pulse', vel: 0.5 });
+      say('bass', m);
+    }
+    /* the stab: one hard chord, chopped, into its filter */
+    stab(t, vel, tr) {
+      const n = tr.stabChord.length * 2, len = tr.chop, end = t + len + 0.2, gn = ac.createGain();
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(vel * 0.16 / Math.sqrt(n), t + 0.003);
+      gn.gain.setValueAtTime(vel * 0.13 / Math.sqrt(n), t + len); gn.gain.setTargetAtTime(0, t + len, 0.025);
+      for (const iv of tr.stabChord) for (const w of ['sawtooth', 'square']) {
+        const o = ac.createOscillator(); o.type = w; o.frequency.value = mtof(tr.base + iv); o.detune.value = (w === 'square' ? -1 : 1) * tr.detune + rnd(-2, 2);
+        o.connect(gn); o.start(t); o.stop(end);
+      }
+      gn.connect(this.loopIn);
+      events.push({ t, kind: 'stab', vel, d: this.delay.delayTime.value, fb: this.fb.gain.value }); say('stab', vel);
+    }
+  }
+
+  /* ---------- a track ---------- */
+  /* a riff of two bars: a few hits, most of them on the beat or just off it, the root most of all. the second bar
+     answers the first: same start, a different end */
+  function makeRiff(density, notes, octave, long) {
+    const r = new Array(32).fill(null);
+    const place = s => { const w = s % 4 === 0 ? 1 : s % 2 === 0 ? 0.8 : 0.45; return chance(density * w); };
+    for (let s = 0; s < 16; s++) if (place(s)) {
+      const n = s === 0 ? 0 : pick(notes);
+      r[s] = { n: n + (chance(octave) ? 12 : 0), len: pick(long ? [1, 2, 2, 3] : [1, 1, 2]), acc: chance(0.3) || s === 0, glide: chance(0.15) };
+    }
+    if (!r[0]) r[0] = { n: 0, len: 2, acc: true, glide: false };
+    for (let s = 0; s < 16; s++) r[16 + s] = r[s] ? { ...r[s] } : null;
+    for (let s = 24; s < 32; s++) if (chance(0.5)) r[s] = place(s) ? { n: pick(notes) + (chance(octave) ? 12 : 0), len: pick([1, 2]), acc: chance(0.3), glide: chance(0.2) } : null;
+    /* no note runs into the next */
+    for (let s = 0; s < 32; s++) if (r[s]) { let k = 1; while (k < r[s].len && s + k < 32 && !r[s + k]) k++; r[s].len = k; }
+    return r;
+  }
+  function mutate(p) {
+    const on = []; p.forEach((v, i) => { if (v > 0) on.push(i); });
+    if (on.length > 2 && chance(0.5)) p[pick(on)] = 0;
+    else { let s; do { s = pick([2, 3, 6, 7, 10, 11, 14, 15, 0, 8]); } while (p[s] > 0 && on.length < 15); p[s] = rnd(0.5, 1); }
+  }
+  function newTrack(prevRoot) {
+    const root = prevRoot == null ? Math.floor(RNG() * 12) : (prevRoot + pick([0, 0, 7, 5])) % 12;
+    const base = root <= 5 ? 48 + root : 36 + root;
+    const b1 = pick(LOOPS).slice(); const b2 = b1.slice(); if (chance(0.5)) mutate(b2);
+    const breaks = new Set(), hatsOff = new Set(), noClap = new Set();
+    for (let k = 32; k < 240; k += 16) if (chance(0.3)) { const n = pick([4, 4, 8]); for (let i = 1; i <= n; i++) breaks.add(k - i); }
+    for (let k = 1; k < 30; k++) { if (chance(0.08)) hatsOff.add(k); if (chance(0.12)) noClap.add(k); }
+    const blue = chance(0.35) ? [6] : [];
+    const bassNotes = [0, 0, 12, 10, 7, 3, 5].concat(blue);
+    return {
+      root, base, bassBase: 36 + ((root + 0) % 12) - (root > 7 ? 12 : 0),
+      bassRiff: makeRiff(rnd(0.35, 0.6), bassNotes, 0.25, true), bassWave: chance(0.6) ? 'sawtooth' : 'square',
+      bassCut: rnd(220, 460), bassQ: rnd(1.5, 4), bassEnv: rnd(0.06, 0.14),
+      hasStab: chance(0.5), stabChord: pick(STABS), stab: [b1, b2], detune: rnd(6, 14), chop: rnd(0.06, 0.12),
+      loopCut: rnd(400, 900), loopQ: rnd(5, 12), loopBars: pick([8, 16, 16]), loopDepth: rnd(1.5, 3), loopPh: rnd(0, 6.28),
+      sweepBars: pick([16, 32, 32]), sweepDepth: rnd(1, 2.6), sweepPh: rnd(0, 6.28),
+      kickTune: rnd(48, 55), kickDecay: rnd(0.3, 0.5), pump: rnd(0.12, 0.22), pumpDepth: rnd(0.4, 0.65),
+      swing: rnd(0, 0.12), ride: chance(0.4),
+      hatMask: [0, .3, .8, .3, 0, .3, .8, .3, 0, .3, .8, .3, 0, .3, .8, .5].map(v => v * rnd(0.6, 1)),
+      hatLevel: rnd(0.1, 0.16), openLevel: rnd(0.12, 0.18), openDecay: rnd(0.16, 0.3), clapTone: rnd(1000, 1500),
+      padCut: rnd(500, 1400), p2: rnd(15, 24),
+      delaySteps: pick([3, 3, 6]), fb: rnd(0.25, 0.4), fbTone: rnd(2000, 3800), delaySend: rnd(0.15, 0.3), revSend: rnd(0.1, 0.2),
+      breaks, hatsOff, noClap
+    };
+  }
+  /* tracks are long and hypnotic */
+  function plan() { curT = pick([16, 16, 32]); curL = pick([96, 128, 128, 160]); }
+  /* one tide is exactly half an hour: low at the start, high in the middle, low again at the end, where the next begins */
+  const autoTide = el => clamp(0.56 - 0.52 * Math.cos(2 * Math.PI * el / TIDE) + 0.1 * Math.sin(2 * Math.PI * el / (TIDE / 3)), 0, 1);
+  const say = (...a) => { if (window.__log) window.__log(K, step, ...a); };
+
+  /* ---------- clock ---------- */
+  let serial = 0;
+  function onBar(bar, t, barDur) {
+    x += clamp(autoTide(t - t0) - x, -0.03, 0.03);
+    let c = decks[cur];
+    if (!c.track) { plan(); trackNo = 1; c.load(newTrack(null), bar, t, 0, barDur, true, ++serial); }
+    let rel = bar - c.startBar;
+    if (rel === curL) { c.end(t); cur = 1 - cur; c = decks[cur]; trackNo++; plan(); rel = bar - c.startBar; }
+    const other = decks[1 - cur];
+    if (rel === curL - curT) other.load(newTrack(c.track.root), bar, t, curT / 2, barDur, false, ++serial);
+    if (rel === curL - curT / 2) c.beginOut(bar, t, curT / 2, barDur);
+    for (const d of decks) { const rb = bar - d.startBar; if (d.track && rb > 0 && rb % 32 === 0 && chance(0.5)) mutate(d.track.stab[1]); }
+    if (dry) return;
+    const key = KEYS[c.track.root] + ' min' + (other.track ? ' → ' + KEYS[other.track.root] + ' min' : '');
+    events.push({ t, kind: 'bar', bpm: bpmNow, key, track: trackNo, rel, L: curL, dur: barDur, x });
+  }
+  /* one sixteenth. what happens bar by bar is always worked out; the sound of the step only when someone is listening */
+  function advance() {
+    const el = nextTime - t0;
+    bpmNow = baseBpm + 1.2 * Math.sin(el / 143) + 0.6 * Math.sin(el / 60);
+    const sd = 60 / bpmNow / 4, bar = Math.floor(step / 16), s = step % 16;
+    if (s === 0) onBar(bar, nextTime, sd * 16);
+    if (!dry) {
+      const at = Math.max(nextTime, ac.currentTime + 0.005);
+      for (const d of decks) withRng(stream(mix32(mix32(K, step), d.i)), () => d.playStep(bar, s, at, sd));
+    }
+    nextTime += sd; step++;
+  }
+  /* tune in: find the tide the clock says we are in, replay it silently from its beginning up to this moment, and go live */
+  function tuneIn() {
+    const wall = Date.now() / 1000, now = ac.currentTime;
+    K = Math.floor(wall / TIDE); t0 = now - (wall - K * TIDE);
+    barRng = stream(mix32(K, 1)); RNG = barRng;
+    baseBpm = rnd(112, 124); cur = 0; step = 0; trackNo = 0; serial = 0; nextTime = t0; x = autoTide(0);
+    decks = [new Deck(0), new Deck(1)];
+    dry = true; while (nextTime < now + 0.12) advance(); dry = false;
+    const sd = 60 / bpmNow / 4, bar = Math.floor((step - 1) / 16), c = decks[cur], other = decks[1 - cur];
+    decks.forEach(d => { d.sound(now); d.settle(bar, now, sd); });
+    if (c.track) events.push({ t: now, kind: 'bar', bpm: bpmNow, key: KEYS[c.track.root] + ' min' + (other.track ? ' → ' + KEYS[other.track.root] + ' min' : ''), track: trackNo, rel: bar - c.startBar, L: curL, dur: sd * 16, x });
+  }
+  function tick() {
+    if (!playing || !ac || ac.state !== 'running') return;
+    const now = ac.currentTime;
+    if (now - t0 >= TIDE || nextTime < now - 2) {   /* the tide is over, or we lost the thread: the old decks die away and we tune in again */
+      decks.forEach(d => d.retire(now)); events.length = 0; tuneIn();
+    }
+    const ahead = document.hidden ? 1.8 : 0.3;
+    while (nextTime < now + ahead && nextTime - t0 < TIDE) advance();
+    if (events.length > 400) events.splice(0, events.length - 400);
+  }
+
+  /* ---------- start / stop ---------- */
+  /* a silent media element keeps the audio session alive on phones, so it goes on with the screen off */
+  function silentWav() {
+    const n = 4410, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer);
+    const w = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 44100, true); v.setUint32(28, 88200, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    let t = ''; for (let i = 0; i < b.length; i++) t += String.fromCharCode(b[i]);
+    return 'data:audio/wav;base64,' + btoa(t);
+  }
+  function media(on) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      if (on) {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: 'spritz', artist: 'an endless flow of filtered house' });
+        navigator.mediaSession.setActionHandler('play', () => { if (!playing) start(); });
+        navigator.mediaSession.setActionHandler('pause', () => { if (playing) stop(); });
+        navigator.mediaSession.setActionHandler('stop', () => { if (playing) stop(); });
+      }
+      navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
+    } catch (e) {}
+  }
+  const resumeSoon = (c, ms) => Promise.race([c.resume().then(() => true, () => false), new Promise(r => setTimeout(() => r(false), ms))]);
+  async function onReturn() {
+    if (document.hidden || !playing || !ac || ac.state === 'running') return;
+    const c = ac;
+    if (await resumeSoon(c, 400) && c.state === 'running') return;
+    if (playing && ac === c) stop();
+  }
+  document.addEventListener('visibilitychange', onReturn);
+  window.addEventListener('pageshow', onReturn); window.addEventListener('focus', onReturn);
+  function start() {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+    ac.resume();
+    try {
+      silentEl = silentEl || new Audio(silentWav());
+      silentEl.loop = true; silentEl.setAttribute('playsinline', ''); silentEl.volume = 0.01;
+      silentEl.play().catch(() => {});
+    } catch (e) {}
+    media(true);
+    noiseBuf = makeNoise(2); crackleBuf = makeCrackle(5); irBuf = makeImpulse(6);
+    master = ac.createGain(); master.gain.value = 0;
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.01; comp.release.value = 0.25;
+    mix = ac.createGain(); mix.gain.value = 0.85;
+    /* master tape: wow and flutter, saturation, a duller top, a little head bump */
+    const td = ac.createDelay(0.2); td.delayTime.value = 0.03;
+    [[0.45, 0.0009], [0.11, 0.002], [7.3, 0.00005]].forEach(([f, d]) => {
+      const o = ac.createOscillator(), og = ac.createGain(); o.frequency.value = f; og.gain.value = d; o.connect(og); og.connect(td.delayTime); o.start();
+    });
+    const ts = ac.createWaveShaper(); ts.curve = tanhCurve(1.6, 0.72); ts.oversample = '2x';
+    const tl = ac.createBiquadFilter(); tl.type = 'lowpass'; tl.frequency.value = 9000; tl.Q.value = -3;
+    const tb = ac.createBiquadFilter(); tb.type = 'peaking'; tb.frequency.value = 90; tb.Q.value = 0.9; tb.gain.value = 2.5;
+    const th = ac.createBiquadFilter(); th.type = 'highpass'; th.frequency.value = 24; th.Q.value = 0.5;
+    mix.connect(td); td.connect(ts); ts.connect(tl); tl.connect(tb); tb.connect(th); th.connect(comp); comp.connect(master); master.connect(ac.destination);
+    master.gain.setTargetAtTime(0.9, ac.currentTime, 0.9);
+    if (window.__tapInto) window.__tapInto(ac, master);
+
+    bed = ac.createGain(); bed.connect(mix);
+    const src = (buf, off) => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; s.start(0, off); return s; };
+    const flt = (type, f) => { const n = ac.createBiquadFilter(); n.type = type; n.frequency.value = f; return n; };
+    const lvl = v => { const n = ac.createGain(); n.gain.value = v; return n; };
+    { const f = flt('lowpass', 4000), l = lvl(0.019); src(noiseBuf, 0).connect(f); f.connect(l); l.connect(bed);
+      const o = ac.createOscillator(), og = lvl(0.012); o.frequency.value = 0.06; o.connect(og); og.connect(l.gain); o.start(); }
+    { const f = flt('highpass', 900), l = lvl(0.04); src(crackleBuf, 0).connect(f); f.connect(l); l.connect(bed); }
+    { const f = flt('lowpass', 150), l = lvl(0.2); src(noiseBuf, 0.7).connect(f); f.connect(l); l.connect(bed); }
+
+    events.length = 0;
+    tuneIn();
+    playing = true;
+    try {
+      const code = "let i;onmessage=e=>{clearInterval(i);if(e.data==='go')i=setInterval(()=>postMessage(0),40)}";
+      worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+      worker.onmessage = tick; worker.postMessage('go');
+    } catch (e) { worker = null; fallbackTimer = setInterval(tick, 40); }
+    tick();
+    ui(true);
+    wallStart = performance.now();
+    loop();
+  }
+  function stop() {
+    playing = false;
+    if (worker) { worker.postMessage('halt'); worker.terminate(); worker = null; }
+    clearInterval(fallbackTimer);
+    const old = ac; ac = null;
+    if (old) { master.gain.setTargetAtTime(0, old.currentTime, 0.4); setTimeout(() => old.close().catch(() => {}), 2500); }
+    if (silentEl) silentEl.pause();
+    media(false);
+    events.length = 0;
+    ui(false);
+  }
+  const btn = $('toggle');
+  btn.addEventListener('click', () => (playing ? stop() : start()));
+
+  /* ---------- the drawing: sediment. the page is a tide gauge seen from the side. the bright line is the water, and it
+     stands where the tide is; its shape is the chord that is sounding, one ripple per voice. everything the music does
+     leaves a line behind at that level - a kick, a pulse, a chord - and the lines sink and fade. what is on the page is
+     the record of the last minute or two of the piece, drawn by the piece, and it never comes out the same twice ---------- */
+  const cv = $('dial'), g = cv.getContext('2d');
+  const css = getComputedStyle(document.documentElement);
+  const col = n => css.getPropertyValue('--' + n).trim();
+  const INK = col('ink'), AMBER = col('amber'), WINE = col('wine'), NIGHT = col('night'), ORANGE = col('orange');
+  /* the step keys of the 808: red, orange, yellow, cream, one colour for each quarter of the bar */
+  const STEP = [WINE, ORANGE, AMBER, INK];
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const TAU = Math.PI * 2, hash = n => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+  const REST = [{ n: -12, l: 0.5 }, { n: 0, l: 0.7 }, { n: 7, l: 0.4 }, { n: 15, l: 0.6 }, { n: 22, l: 0.35 }];
+  let W = 0, H = 0, pulse = 0, kickP = 0, vis = null, xv = x, wallStart = 0, lastSec = -1;
+  let strata = [], grains = [], echoes = [], veins = [0.23, 0.58, 0.81], water = null, clock = 0, lastWall = 0;
+  let lastDep = -9, lastKick = -9, depN = 0, barMark = null, virgin = true, rafPending = false;
+  const loop = () => { if (rafPending) return; rafPending = true; requestAnimationFrame(() => { rafPending = false; draw(); }); };
+
+  function ui(on) {
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.setAttribute('aria-label', on ? 'Tune out' : 'Tune in');
+    $('tap').hidden = on; $('hint').hidden = on;
+    $('nowA').hidden = !on; $('nowB').hidden = !on;
+    if (on) { $('nowA').textContent = ' '; $('nowB').textContent = 'tuning in'; virgin = false; lastWall = performance.now(); }
+    else { vis = null; echoes = []; barMark = null; pulse = 0; kickP = 0; loop(); } // the drawing stays as it was left
+  }
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!playing) draw();
+  }
+  /* the station clock: which tide is on air and how far into it we are. it runs whether or not anyone is listening */
+  function onAir() {
+    const w = Date.now() / 1000, s = Math.floor(w % TIDE), p = n => String(n).padStart(2, '0');
+    $('clock').textContent = p(Math.floor(s / 60)) + ':' + p(s % 60); $('tideNo').textContent = 'tide ' + Math.floor(w / TIDE);
+  }
+  setInterval(onAir, 250); onAir();
+  /* the shape of the water right now: every sounding voice is one ripple. low notes are long waves, high notes short ones,
+     and a voice that swells makes its ripple taller. the higher the tide, the tighter the surface is pulled */
+  function chord(now, time, m) {
+    const out = [], amp = (H / 700) * lerp(15, 5, m);
+    const add = (n, l, seed) => out.push({ f: TAU * (0.9 + clamp((n + 12) / 36, 0, 1) * 6.5), a: l, ph: seed * 1.7 + time * (0.07 + (seed % 5) * 0.014) * (seed % 2 ? 1 : -1) });
+    if (playing && decks.length) for (let d = 0; d < 2; d++) {
+      const dk = decks[d]; if (!dk.track) continue;
+      const lv = clamp(dk.out.gain.value, 0, 1);
+      dk.voices.forEach((v, k) => add(v.n, (now > v.ts ? 0.5 + 0.5 * Math.sin(TAU * (now - v.ts) / v.per) : 0.5) * lv, d * 7 + k * 3 + 1));
+    }
+    if (!out.length) REST.forEach((v, k) => add(v.n, v.l, k * 3 + 1));
+    const k = amp * 1.5 / Math.sqrt(out.length);
+    out.forEach(c => { c.a *= k; });
+    return out;
+  }
+  /* how far a line stands above its level at u (0 left, 1 right): its ripples, the notches a kick cut, the swell of a pulse */
+  function lineY(s, u) {
+    let y = 0;
+    for (const c of s.comps) y += c.a * Math.sin(c.f * u + c.ph);
+    for (const n of s.notches) { const d = Math.abs(u - n[0]) * W / 9; if (d < 1) y -= n[1] * (1 - d); }
+    if (s.bump) { const d = (u - s.bump[0]) / 0.11; y -= s.bump[1] * Math.exp(-d * d); }
+    return y;
+  }
+  function deposit(color, a, more) {
+    const last = strata[strata.length - 1];
+    if (last && clock - lastDep < 0.07) { // two things at the same instant are one line
+      if (more.notches) last.notches = more.notches;
+      if (more.bump) last.bump = more.bump;
+      if (color !== INK) last.col = color;
+      last.a = Math.max(last.a, a); mark(last); return;
+    }
+    const s = { id: depN + 1, y: water, born: clock, comps: more.comps, notches: more.notches || [], bump: more.bump || null, col: color, a, w: 1 };
+    strata.push(s); lastDep = clock; depN++; mark(s);
+    if (strata.length > 320) strata.shift();
+  }
+  /* the first line of a bar is a little stronger; the first line of a new track is amber, a seam in the rock */
+  function mark(s) {
+    if (!barMark || clock - barMark.t > 0.15) return;
+    if (barMark.first) { s.col = AMBER; s.a = 0.9; s.w = 1.3; } else s.a = Math.max(s.a, 0.62);
+    barMark = null;
+  }
+  /* before the first start there is no past yet: lay down a quiet one, so the page is not empty */
+  function seed(comps) {
+    strata = [];
+    for (let i = 26; i >= 1; i--) strata.push({ id: -i, y: water, born: -i * 1.6, comps: comps.map(c => ({ f: c.f, a: c.a * (0.5 + hash(i * 3 + c.f)), ph: c.ph + i * 0.37 })),
+      notches: [], bump: i % 6 === 2 ? [hash(i), 9] : null, col: STEP[i % 4], a: i % 4 === 3 ? 0.45 : 0.6, w: 1 });
+  }
+
+  function draw() {
+    const wall = performance.now(), dt = Math.min(0.1, (wall - lastWall) / 1000), box = btn.getBoundingClientRect();
+    lastWall = wall;
+    const scale = H / 700, SINK = clamp(H / 55, 9, 18), time = still ? 0 : wall / 1000;
+    let now = 0, phase = 0;
+    xv += (x - xv) * (playing ? 0.02 : 1);
+    const m = xv, low = box.bottom - box.height * 0.06, high = box.top + box.height * 0.14, target = lerp(low, high, m);
+    /* the water follows the tide, but never falls faster than its own sediment sinks: lines must not cross */
+    if (water === null || !playing) water = target;
+    else water += clamp(target - water, -70 * dt, SINK * 0.7 * dt);
+
+    if (playing && ac) {
+      clock += dt;
+      now = ac.currentTime - (ac.outputLatency || 0);
+      const comps = () => chord(now, time, m);
+      while (events.length && events[0].t <= now) {
+        const e = events.shift();
+        if (e.kind === 'pulse') {
+          pulse = Math.max(pulse, e.vel);
+          if (clock - lastKick > 0.1) deposit(AMBER, 0.26 + 0.3 * e.vel, { comps: comps(), bump: [0.12 + 0.76 * hash(depN * 1.3), (6 + 15 * e.vel) * scale] });
+        } else if (e.kind === 'kick') {
+          kickP = Math.max(kickP, e.lv); lastKick = clock;
+          const q = vis ? Math.floor(clamp((e.t - vis.t) / vis.dur, 0, 0.999) * 4) : 0;
+          deposit(STEP[q], 0.38 + 0.25 * e.lv, { comps: comps(), notches: veins.map(v => [v, (3 + 10 * e.lv) * scale]) });
+        } else if (e.kind === 'stab') {
+          deposit(ORANGE, 0.25 + 0.45 * e.vel, { comps: comps() });
+          for (let n = 1, a = e.vel * 0.4 * e.fb; n < 5 && a > 0.06; n++, a *= e.fb) echoes.push({ at: clock + n * e.d, a });
+        } else if (e.kind === 'ping') grains.push({ u: 0.04 + 0.92 * Math.random(), y: water, born: clock });
+        else if (e.kind === 'bar') {
+          if (!vis || vis.track !== e.track) veins = Array.from({ length: 3 + e.track % 4 }, (_, i) => 0.06 + 0.88 * hash(e.track * 13.7 + i * 3.1));
+          vis = e; barMark = { t: clock, first: e.rel === 0 };
+          const last = strata[strata.length - 1]; if (last && clock - lastDep < 0.05) mark(last);
+          $('nowA').textContent = e.key;
+          $('nowB').textContent = 'track ' + e.track + ', bar ' + (e.rel + 1) + ' of ' + e.L + ' at ' + Math.round(e.bpm) + ' bpm';
+        }
+      }
+      echoes = echoes.filter(e => { if (e.at > clock) return true; deposit(ORANGE, e.a, { comps: comps() }); return false; });
+      /* a bar in which nothing struck still leaves its line */
+      if (barMark && clock - barMark.t >= 0.15) { if (lastDep < barMark.t - 0.05) { barMark.t = clock; deposit(INK, 0.3, { comps: comps() }); } barMark = null; }
+      if (vis && !still) phase = clamp((now - vis.t) / vis.dur, 0, 1);
+    }
+    const liveC = chord(now, time, m);
+    if (virgin && !playing) seed(liveC);
+
+    g.clearRect(0, 0, W, H);
+    /* ---------- the same sediment, in three dimensions. a line is born on the water at the front and drifts away
+       from it as it sinks; every line floats at its own height and keeps breathing. a camera wanders through it all
+       on a path that never repeats: it turns, comes close, goes in among the lines, backs away ---------- */
+    const HW = 1.8, DZ = 0.075, DY = 0.032, PX = 7.5 / H;
+    const lvl = py => -(py - H * 0.5) / H * 1.1; // a height on the gauge, as a height in the world
+    const wy = lvl(water);
+    const T = time;
+    const tz = clamp(1.0 + 0.95 * Math.sin(T * 0.021) + 0.45 * Math.sin(T * 0.047 + 2), 0.15, 2.6);
+    const tgt = [0.55 * Math.sin(T * 0.033 + 1), wy - (tz - 0.12) * DY / DZ + 0.06 * Math.sin(T * 0.05), tz];
+    const rad = 0.32 + 2.1 * (0.5 + 0.5 * Math.sin(T * 0.027 + 0.5)) + 1.3 * Math.max(0, Math.sin(T * 0.011 - 1));
+    const yaw = T * 0.017 + 0.9 * Math.sin(T * 0.024), pitch = 0.1 + 0.6 * (0.5 + 0.5 * Math.sin(T * 0.019 + 1.3));
+    const cam = [tgt[0] + rad * Math.sin(yaw) * Math.cos(pitch), tgt[1] + rad * Math.sin(pitch), tgt[2] - rad * Math.cos(yaw) * Math.cos(pitch)];
+    let fx = tgt[0] - cam[0], fy = tgt[1] - cam[1], fz = tgt[2] - cam[2];
+    const fl = Math.hypot(fx, fy, fz); fx /= fl; fy /= fl; fz /= fl;
+    let rx = -fz, rz = fx; const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl; // right = forward x up
+    const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;               // up = right x forward
+    const F = Math.max(W, H * 0.56) * 1.05, cx = W / 2, cy = H * 0.5, NEAR = 0.06, wk = F / 1134;
+    const P = [0, 0, 0];
+    const project = (px, py, pz) => {
+      const dx = px - cam[0], dy = py - cam[1], dz = pz - cam[2], zc = dx * fx + dy * fy + dz * fz;
+      P[0] = cx + F * (dx * rx + dz * rz) / zc; P[1] = cy - F * (dx * ux + dy * uy + dz * uz) / zc; P[2] = zc;
+      return zc;
+    };
+    const swell = (xx, zz) => 0.035 * Math.sin(1.2 * xx + 0.9 * zz - 0.55 * T) + 0.02 * Math.sin(0.7 * xx - 1.3 * zz + 0.3 * T);
+    /* the height of a line at u, as etere draws it, with ripples that keep drifting so nothing ever holds still */
+    const shape = (s, u, seed) => {
+      let y = 0, i = 0;
+      for (const c of s.comps) { y += c.a * (0.75 + 0.35 * Math.sin(T * 0.45 + seed * 1.7 + i)) * Math.sin(c.f * u + c.ph + T * (0.18 + (i % 5) * 0.045) * (i % 2 ? 1 : -1)); i++; }
+      for (const n of s.notches) { const d = Math.abs(u - n[0]) * W / 9; if (d < 1) y -= n[1] * (1 - d); }
+      if (s.bump) { const d = (u - s.bump[0]) / 0.11; y -= s.bump[1] * Math.exp(-d * d); }
+      return -y * PX;
+    };
+    const NP3 = 90, CH = 10, xs = [], ys = [], zs = [];
+    /* a line in short strokes, each as thick as it is close */
+    const stroke = (pt, colr, w0, alpha) => {
+      for (let i = 0; i <= NP3; i++) { pt(i / NP3); xs[i] = P[0]; ys[i] = P[1]; zs[i] = P[2]; }
+      g.strokeStyle = colr;
+      for (let c = 0; c < NP3; c += CH) {
+        let zsum = 0, n = 0, pen = false;
+        g.beginPath();
+        for (let i = c; i <= Math.min(NP3, c + CH); i++) {
+          if (zs[i] < NEAR) { pen = false; continue; }
+          pen ? g.lineTo(xs[i], ys[i]) : g.moveTo(xs[i], ys[i]); pen = true; zsum += zs[i]; n++;
+        }
+        if (n < 2) continue;
+        const z = zsum / n;
+        g.globalAlpha = alpha * Math.min(1, (z - NEAR) / 0.25);
+        g.lineWidth = clamp(w0 * 2.6 * wk / z, 0.4, 18);
+        g.stroke();
+      }
+    };
+
+    /* light in the water, pushed by the pulse and the kick */
+    const grad = g.createRadialGradient(W / 2, H * 0.55, 0, W / 2, H * 0.55, Math.max(W, H) * 0.75);
+    grad.addColorStop(0, NIGHT); grad.addColorStop(1, 'rgba(240,122,33,0)');
+    g.globalAlpha = 0.015 + 0.09 * kickP; g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    g.lineCap = 'round';
+
+    /* the sediment, far to near */
+    strata = strata.filter(s => clock - s.born < 80);
+    const order = [];
+    for (const s of strata) {
+      const age = clock - s.born, id = s.id || 0;
+      const z = 0.12 + age * DZ + (hash(id + 7) - 0.5) * 0.04;
+      const base = lvl(s.y) - age * DY + (hash(id) - 0.5) * 0.24 + 0.05 * Math.sin(T * 0.6 + id * 0.9);
+      const a = Math.min(1, s.a * 1.8) * Math.exp(-age / 50);
+      if (a < 0.012) continue;
+      order.push({ s, z, base, a, id, d: project(0, base, z) });
+    }
+    order.sort((p, q) => q.d - p.d);
+    for (const o of order)
+      stroke(u => { const xx = (u - 0.5) * 2 * HW; project(xx, o.base + swell(xx, o.z) + shape(o.s, u, o.id), o.z); }, o.s.col, o.s.w, o.a);
+
+    /* the high pings are grains of amber: they drop on the water and go down with the rest */
+    grains = grains.filter(p => clock - p.born < 80);
+    for (const p of grains) {
+      const age = clock - p.born, xx = (p.u - 0.5) * 2 * HW, z = 0.12 + age * DZ;
+      if (project(xx, lvl(p.y) - age * DY + swell(xx, z), z) < NEAR) continue;
+      g.globalAlpha = 0.95 * Math.exp(-age / 45); g.fillStyle = AMBER; g.beginPath(); g.arc(P[0], P[1], clamp(4.5 * wk / P[2], 0.8, 14), 0, TAU); g.fill();
+    }
+
+    /* the water itself */
+    const live = { comps: liveC, notches: kickP > 0.02 ? veins.map(v => [v, 11 * kickP * scale]) : [], bump: pulse > 0.02 ? [0.5, 16 * pulse * scale] : null };
+    const waterPt = u => { const xx = (u - 0.5) * 2 * HW; project(xx, wy + swell(xx, 0) + shape(live, u, 0), 0); };
+    stroke(waterPt, INK, 1.4, 0.95);
+    if (playing && vis) {
+      /* how far the track has gone is the amber stretch of the water; the bar is the dot that rides it */
+      const k = Math.min(1, (vis.rel + phase) / vis.L);
+      stroke(u => waterPt(u * k), AMBER, 1.7, 1);
+      waterPt(phase);
+      if (P[2] > NEAR) { g.globalAlpha = 1; g.fillStyle = WINE; g.beginPath(); g.arc(P[0], P[1], clamp(9 * wk / P[2], 2, 30), 0, TAU); g.fill(); }
+    }
+    g.globalAlpha = 1;
+    pulse *= 0.94; kickP *= 0.88;
+    if (playing || !still) loop();
+  }
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('scroll', () => { if (!playing) draw(); }, { passive: true });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(resize);
+  resize();
+})();
+
+  /* keep a copy of the page on the device, so the station can be opened with no network */
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+<script data-goatcounter="https://phonk.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
