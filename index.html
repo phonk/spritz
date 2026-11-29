@@ -213,15 +213,13 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       this.padBus = g(1); this.padOut = g(1); this.padBus.connect(this.padOut); this.padOut.connect(this.duck);
       /* the bass goes in clean, after the glue and its grit, so nothing pushes it into distortion */
       this.bassBus = g(1); this.bassBus.connect(this.lp);
-      /* the top of the tide, minimal: a bus for the blips, dry with a dub echo */
-      this.blipBus = g(1); this.blipBus.connect(this.duck);
 
       this.delay = ac.createDelay(2.5);
       this.delaySend = g(0.25); this.fb = g(0.3);
       const fbHP = bq('highpass', 400, -3); this.fbLP = bq('lowpass', 3000, -3);
       const delayOut = g(0.55);
       this.pan = ac.createStereoPanner ? ac.createStereoPanner() : g(1);
-      this.loopOut.connect(this.delaySend); { const bs = g(0.7); this.blipBus.connect(bs); bs.connect(this.delaySend); }
+      this.loopOut.connect(this.delaySend);
       this.delaySend.connect(this.delay);
       this.delay.connect(fbHP); fbHP.connect(this.fbLP); this.fbLP.connect(this.fb); this.fb.connect(this.delay);
       this.delay.connect(delayOut); delayOut.connect(this.pan); this.pan.connect(this.duck);
@@ -315,7 +313,6 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       const m = mk();
       this.padOut.gain.setTargetAtTime(own * lerp(1, 0.25, ss(0.3, 0.7, x)) * (1 - 0.6 * m), t, tau);
       this.loopOut.gain.setTargetAtTime(own * (tr.hasStab ? 0.8 * ss(0.45, 0.75, x) : 0) * (1 - m), t, tau);
-      this.blipBus.gain.setTargetAtTime(own * m, t, tau);
       this.delay.delayTime.setTargetAtTime(tr.delaySteps * sd, t, 0.6);
     }
     playStep(bar, s, t, sd) {
@@ -338,15 +335,12 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       if (own && bn && m < 0.95 && (low || x < 0.35)) this.bass(ts, sd, tr, bn);
       const vel = tr.stab[rb % 2][s];
       if (own && tr.hasStab && vel > 0 && x > 0.45 && m < 0.95 && chance(0.9)) this.stab(ts, vel * (1 - m), tr);
-      /* the top of the tide turns minimal: the house thins out, a dry kick, a shaker, a rim, a short bass on the off,
-         one blip echoing. hypnotic, not busy */
+      /* the top of the tide turns minimal: the house thins out, a dry kick, a shaker, a rim, a short bass on the off. hypnotic, not busy */
       if (m > 0.02) {
         const M = tr.min, mt = t + (s % 2 ? M.swing * sd : 0);
         if (low && !tr.hatsOff.has(ph)) this.shaker(mt, M.shake * (s % 4 === 2 ? 1 : s % 2 ? 0.45 : 0.7) * rnd(0.75, 1) * m);
         if (low && M.rim[(rb % 2) * 16 + s] && chance(0.92)) this.rim(mt, m);
         if (own && low && M.bass[s]) this.mbass(mt, sd, tr, M.bass[s], m);
-        const bl = M.blip[(rb % 4) * 16 + s];
-        if (own && bl != null && chance(0.85)) this.blip(mt, tr, bl, m);
       }
     }
     shaker(t, lv) {
@@ -370,15 +364,6 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       const len = sd * 1.6;
       gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.1 * lv, t + 0.004); gn.gain.setTargetAtTime(0, t + len, 0.02);
       lp.connect(gn); gn.connect(this.bassBus); o.start(t); o2.start(t); o.stop(t + len + 0.2); o2.stop(t + len + 0.2);
-    }
-    /* a blip: a sine bent by another, gone in a breath, into the echo */
-    blip(t, tr, n, lv) {
-      const f = mtof(tr.base + 12 + n), c = ac.createOscillator(), md = ac.createOscillator(), mg = ac.createGain(), gn = ac.createGain();
-      c.frequency.value = f; md.frequency.value = f * tr.min.ratio; md.connect(mg); mg.connect(c.frequency);
-      mg.gain.setValueAtTime(f * tr.min.index, t); mg.gain.setTargetAtTime(0, t, 0.025);
-      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.13, t + 0.002); gn.gain.setTargetAtTime(0, t + 0.01, tr.min.decay);
-      c.connect(gn); gn.connect(this.blipBus); c.start(t); md.start(t); c.stop(t + 0.6); md.stop(t + 0.6);
-      events.push({ t, kind: 'ping' });
     }
 
     /* a 909: a sine that drops fast, a click, pushed into a soft clip */
@@ -490,13 +475,10 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       delaySteps: pick([3, 3, 6]), fb: rnd(0.25, 0.4), fbTone: rnd(2000, 3800), delaySend: rnd(0.15, 0.3), revSend: rnd(0.1, 0.2),
       breaks, hatsOff, noClap,
       min: (() => {
-        const rim = new Array(32).fill(0), bass = new Array(16).fill(0), blip = new Array(64).fill(null);
+        const rim = new Array(32).fill(0), bass = new Array(16).fill(0);
         for (const k of pick([[3, 11, 22, 27], [6, 14, 19, 30], [3, 10, 13, 19, 26], [7, 12, 23, 28]])) rim[k] = 1;
         for (const k of pick([[2, 6, 10, 14], [2, 3, 10, 11], [2, 7, 10, 15], [3, 6, 11, 14]])) bass[k] = pick([0, 0, 0, 12, 7]);
-        const tones = pick([[0, 7, 10], [0, 3, 7], [0, 10, 15], [0, 7, 12]]);
-        const seed = pick([[0, 5, 10], [3, 9, 14], [0, 6, 11], [2, 8, 13]]);
-        for (let b = 0; b < 4; b++) for (const k of seed) if (b === 0 || chance(0.8)) blip[b * 16 + (b === 3 && chance(0.4) ? (k + 1) % 16 : k)] = pick(tones);
-        return { rim, bass, blip, shake: rnd(0.1, 0.14), swing: rnd(0.04, 0.14), ratio: pick([1.5, 2, 3.01, 3.5]), index: rnd(1.5, 4), decay: rnd(0.03, 0.08) };
+        return { rim, bass, shake: rnd(0.1, 0.14), swing: rnd(0.04, 0.14) };
       })()
     };
   }
