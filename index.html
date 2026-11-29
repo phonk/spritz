@@ -68,7 +68,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
   <div class="cap">
     <span id="nowA" hidden>f min</span>
     <span id="nowB" hidden>track 1, bar 1 of 96 at 120 bpm</span>
-    <p class="hint" id="hint">Always on air. Tides rise from a muffled groove into raw filter house and fall back. Everything is generated in real time. Everything is in sync worldwide, even when offline.</p>
+    <p class="hint" id="hint">Always on air. Tides rise from a muffled groove into raw filter house, dry out into minimal at the top and fall back. Everything is generated in real time. Everything is in sync worldwide, even when offline.</p>
   </div>
 
   <footer class="foot"><a href="https://github.com/phonk/spritz">source on github</a><span aria-hidden="true">·</span><a href="https://phonk.github.io/" target="_blank" rel="noopener">phonk</a><span aria-hidden="true">·</span><a href="https://alessandrobonino.com/" target="_blank" rel="noopener">alessandro bonino</a></footer>
@@ -184,13 +184,15 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       this.padBus = g(1); this.padOut = g(1); this.padBus.connect(this.padOut); this.padOut.connect(this.duck);
       /* the bass goes in clean, after the glue and its grit, so nothing pushes it into distortion */
       this.bassBus = g(1); this.bassBus.connect(this.lp);
+      /* the top of the tide, minimal: a bus for the blips, dry with a dub echo */
+      this.blipBus = g(1); this.blipBus.connect(this.duck);
 
       this.delay = ac.createDelay(2.5);
       this.delaySend = g(0.25); this.fb = g(0.3);
       const fbHP = bq('highpass', 400, -3); this.fbLP = bq('lowpass', 3000, -3);
       const delayOut = g(0.55);
       this.pan = ac.createStereoPanner ? ac.createStereoPanner() : g(1);
-      this.loopOut.connect(this.delaySend);
+      this.loopOut.connect(this.delaySend); { const bs = g(0.7); this.blipBus.connect(bs); bs.connect(this.delaySend); }
       this.delaySend.connect(this.delay);
       this.delay.connect(fbHP); fbHP.connect(this.fbLP); this.fbLP.connect(this.fb); this.fb.connect(this.delay);
       this.delay.connect(delayOut); delayOut.connect(this.pan); this.pan.connect(this.duck);
@@ -281,8 +283,10 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       this.loopF.frequency.setTargetAtTime(clamp(cut, 150, 9000), t, 1.4);
       this.voices.forEach(v => v.f.frequency.setTargetAtTime(tr.padCut * Math.pow(2, 0.5 * Math.sin(tt / tr.p2)), t, 1.5));
       const own = this.owns() ? 1 : 0, tau = own !== this.owned ? 0.04 : 2; this.owned = own;
-      this.padOut.gain.setTargetAtTime(own * lerp(1, 0.25, ss(0.3, 0.7, x)), t, tau);
-      this.loopOut.gain.setTargetAtTime(own * (tr.hasStab ? 0.8 * ss(0.45, 0.75, x) : 0), t, tau);
+      const m = mk();
+      this.padOut.gain.setTargetAtTime(own * lerp(1, 0.25, ss(0.3, 0.7, x)) * (1 - 0.6 * m), t, tau);
+      this.loopOut.gain.setTargetAtTime(own * (tr.hasStab ? 0.8 * ss(0.45, 0.75, x) : 0) * (1 - m), t, tau);
+      this.blipBus.gain.setTargetAtTime(own * m, t, tau);
       this.delay.delayTime.setTargetAtTime(tr.delaySteps * sd, t, 0.6);
     }
     playStep(bar, s, t, sd) {
@@ -291,31 +295,72 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       if (s === 0) this.settle(bar, t, sd);
       const ts = t + (s % 2 ? tr.swing * sd : 0);
       const low = bar >= this.kickFrom && bar < this.kickUntil && !tr.breaks.has(rb), own = this.owns();
-      const ph = Math.floor(rb / 8), drums = ss(0.12, 0.4, x);
+      const ph = Math.floor(rb / 8), drums = ss(0.12, 0.4, x), m = mk();
       if (low && s % 4 === 0 && drums > 0.02) this.kick(t, tr, lerp(0.6, 1, drums));
-      if (low && (s === 4 || s === 12) && x > 0.3 && !tr.noClap.has(ph)) this.clap(t, tr, ss(0.3, 0.55, x));
+      if (low && (s === 4 || s === 12) && x > 0.3 && m < 0.95 && !tr.noClap.has(ph)) this.clap(t, tr, ss(0.3, 0.55, x) * (1 - m));
       if (!tr.hatsOff.has(ph) && drums > 0.02) {
-        if (s % 4 === 2 && x > 0.35 && low) this.hat(ts, tr.openLevel * ss(0.35, 0.6, x), tr.openDecay);
+        if (s % 4 === 2 && x > 0.35 && low && m < 0.95) this.hat(ts, tr.openLevel * ss(0.35, 0.6, x) * (1 - m), tr.openDecay);
         else if (tr.hatMask[s] && chance(tr.hatMask[s])) this.hat(ts, tr.hatLevel * (s % 2 ? 0.55 : 1) * rnd(0.7, 1) * drums, 0.035);
       }
-      if (tr.ride && x > 0.65 && low && s % 2 === 0 && !tr.hatsOff.has(ph)) this.ride(ts, tr);
+      if (tr.ride && x > 0.65 && m < 0.5 && low && s % 2 === 0 && !tr.hatsOff.has(ph)) this.ride(ts, tr);
       /* the riffs: two bars each, the bass always, the acid line once the tide is up, in and out by phrases */
       const r = (rb % 2) * 16 + s;
       const bn = tr.bassRiff[r];
-      if (own && bn && (low || x < 0.35)) this.bass(ts, sd, tr, bn);
+      if (own && bn && m < 0.95 && (low || x < 0.35)) this.bass(ts, sd, tr, bn);
       const vel = tr.stab[rb % 2][s];
-      if (own && tr.hasStab && vel > 0 && x > 0.45 && chance(0.9)) this.stab(ts, vel, tr);
+      if (own && tr.hasStab && vel > 0 && x > 0.45 && m < 0.95 && chance(0.9)) this.stab(ts, vel * (1 - m), tr);
+      /* the top of the tide turns minimal: the house thins out, a dry kick, a shaker, a rim, a short bass on the off,
+         one blip echoing. hypnotic, not busy */
+      if (m > 0.02) {
+        const M = tr.min, mt = t + (s % 2 ? M.swing * sd : 0);
+        if (low && !tr.hatsOff.has(ph)) this.shaker(mt, M.shake * (s % 4 === 2 ? 1 : s % 2 ? 0.45 : 0.7) * rnd(0.75, 1) * m);
+        if (low && M.rim[(rb % 2) * 16 + s] && chance(0.92)) this.rim(mt, m);
+        if (own && low && M.bass[s]) this.mbass(mt, sd, tr, M.bass[s], m);
+        const bl = M.blip[(rb % 4) * 16 + s];
+        if (own && bl != null && chance(0.85)) this.blip(mt, tr, bl, m);
+      }
+    }
+    shaker(t, lv) {
+      const src = ac.createBufferSource(); src.buffer = noiseBuf; const hp = this.bq('highpass', 7500, 0.7), gn = ac.createGain();
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(lv, t + 0.003); gn.gain.setTargetAtTime(0, t + 0.006, 0.012);
+      src.connect(hp); hp.connect(gn); gn.connect(this.hatBus); src.start(t, Math.random() * 1.5, 0.08);
+    }
+    /* a rim: two short tones and a tick, wooden */
+    rim(t, lv) {
+      const gn = ac.createGain(), bp = this.bq('bandpass', 1700, 2.5);
+      gn.gain.setValueAtTime(0.45 * lv, t); gn.gain.setTargetAtTime(0, t + 0.002, 0.012);
+      for (const f of [455, 1700]) { const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.connect(bp); o.start(t); o.stop(t + 0.08); }
+      bp.connect(gn); gn.connect(this.drum); { const s2 = this.g(0.25); gn.connect(s2); s2.connect(this.roomIn); }
+      events.push({ t, kind: 'pulse', vel: 0.35 });
+    }
+    /* the minimal bass: one note, short and round, on the off */
+    mbass(t, sd, tr, n, lv) {
+      const o = ac.createOscillator(), o2 = ac.createOscillator(), lp = this.bq('lowpass', 260, 2), gn = ac.createGain(), f = mtof(tr.bassBase + n);
+      o.frequency.value = f; o2.type = 'sawtooth'; o2.frequency.value = f; const m2 = this.g(0.25); o2.connect(m2); m2.connect(lp); o.connect(lp);
+      lp.frequency.setValueAtTime(520, t); lp.frequency.exponentialRampToValueAtTime(220, t + 0.06);
+      const len = sd * 1.6;
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.1 * lv, t + 0.004); gn.gain.setTargetAtTime(0, t + len, 0.02);
+      lp.connect(gn); gn.connect(this.bassBus); o.start(t); o2.start(t); o.stop(t + len + 0.2); o2.stop(t + len + 0.2);
+    }
+    /* a blip: a sine bent by another, gone in a breath, into the echo */
+    blip(t, tr, n, lv) {
+      const f = mtof(tr.base + 12 + n), c = ac.createOscillator(), md = ac.createOscillator(), mg = ac.createGain(), gn = ac.createGain();
+      c.frequency.value = f; md.frequency.value = f * tr.min.ratio; md.connect(mg); mg.connect(c.frequency);
+      mg.gain.setValueAtTime(f * tr.min.index, t); mg.gain.setTargetAtTime(0, t, 0.025);
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.13, t + 0.002); gn.gain.setTargetAtTime(0, t + 0.01, tr.min.decay);
+      c.connect(gn); gn.connect(this.blipBus); c.start(t); md.start(t); c.stop(t + 0.6); md.stop(t + 0.6);
+      events.push({ t, kind: 'ping' });
     }
 
     /* a 909: a sine that drops fast, a click, pushed into a soft clip */
     kick(t, tr, lv) {
       const o = ac.createOscillator(), gn = ac.createGain(), sh = ac.createWaveShaper(); sh.curve = tanhCurve(1.6, 0.95);
       o.frequency.setValueAtTime(tr.kickTune * 4.2, t); o.frequency.exponentialRampToValueAtTime(tr.kickTune * 1.5, t + 0.025); o.frequency.exponentialRampToValueAtTime(tr.kickTune, t + 0.12);
-      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.9 * lv, t + 0.002); gn.gain.setTargetAtTime(0, t + 0.03, tr.kickDecay / 3);
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.9 * lv, t + 0.002); gn.gain.setTargetAtTime(0, t + 0.03, lerp(tr.kickDecay, 0.2, mk()) / 3);
       o.connect(gn); gn.connect(sh); sh.connect(this.drum); o.start(t); o.stop(t + tr.kickDecay + 0.1);
       { const src = ac.createBufferSource(); src.buffer = noiseBuf; const bp = this.bq('bandpass', 4000, 0.8), cg = ac.createGain();
         cg.gain.setValueAtTime(0.25 * lv, t); cg.gain.exponentialRampToValueAtTime(0.0005, t + 0.008); src.connect(bp); bp.connect(cg); cg.connect(this.drum); src.start(t, Math.random() * 1.5, 0.02); }
-      const depth = tr.pumpDepth * lv;
+      const depth = tr.pumpDepth * lv * (1 - 0.7 * mk());
       this.duck.gain.cancelScheduledValues(t); this.duck.gain.setTargetAtTime(1 - depth, t, 0.004); this.duck.gain.setTargetAtTime(1, t + 0.03, tr.pump);
       if (bed) { bed.gain.setTargetAtTime(1 - 0.5 * lv, t, 0.004); bed.gain.setTargetAtTime(1, t + 0.04, 0.12); }
       events.push({ t, kind: 'kick', lv }); say('kick', lv);
@@ -414,13 +459,24 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       hatLevel: rnd(0.1, 0.16), openLevel: rnd(0.12, 0.18), openDecay: rnd(0.16, 0.3), clapTone: rnd(1000, 1500),
       padCut: rnd(500, 1400), p2: rnd(15, 24),
       delaySteps: pick([3, 3, 6]), fb: rnd(0.25, 0.4), fbTone: rnd(2000, 3800), delaySend: rnd(0.15, 0.3), revSend: rnd(0.1, 0.2),
-      breaks, hatsOff, noClap
+      breaks, hatsOff, noClap,
+      min: (() => {
+        const rim = new Array(32).fill(0), bass = new Array(16).fill(0), blip = new Array(64).fill(null);
+        for (const k of pick([[3, 11, 22, 27], [6, 14, 19, 30], [3, 10, 13, 19, 26], [7, 12, 23, 28]])) rim[k] = 1;
+        for (const k of pick([[2, 6, 10, 14], [2, 3, 10, 11], [2, 7, 10, 15], [3, 6, 11, 14]])) bass[k] = pick([0, 0, 0, 12, 7]);
+        const tones = pick([[0, 7, 10], [0, 3, 7], [0, 10, 15], [0, 7, 12]]);
+        const seed = pick([[0, 5, 10], [3, 9, 14], [0, 6, 11], [2, 8, 13]]);
+        for (let b = 0; b < 4; b++) for (const k of seed) if (b === 0 || chance(0.8)) blip[b * 16 + (b === 3 && chance(0.4) ? (k + 1) % 16 : k)] = pick(tones);
+        return { rim, bass, blip, shake: rnd(0.1, 0.14), swing: rnd(0.04, 0.14), ratio: pick([1.5, 2, 3.01, 3.5]), index: rnd(1.5, 4), decay: rnd(0.03, 0.08) };
+      })()
     };
   }
   /* tracks are long and hypnotic */
   function plan() { curT = pick([16, 16, 32]); curL = pick([96, 128, 128, 160]); }
   /* one tide is exactly half an hour: low at the start, high in the middle, low again at the end, where the next begins */
   const autoTide = el => clamp(0.56 - 0.52 * Math.cos(2 * Math.PI * el / TIDE) + 0.1 * Math.sin(2 * Math.PI * el / (TIDE / 3)), 0, 1);
+  /* how far the top of the tide has turned minimal */
+  const mk = () => ss(0.72, 0.88, x);
   const say = (...a) => { if (window.__log) window.__log(K, step, ...a); };
 
   /* ---------- clock ---------- */

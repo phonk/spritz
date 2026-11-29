@@ -12,7 +12,7 @@ A radio with one programme, raw filtered french house in the spirit of the late 
 
 Tap the page to tune in, tap again to tune out. There is nothing else to set.
 
-The tide decides how open the record is. At low tide you hear the groove as if through a wall: a muffled kick, the bass, a drone. As it rises the filter opens, the claps, the hats and the stab come in, until it is wide open and raw, then it closes again.
+The tide decides how open the record is. At low tide you hear the groove as if through a wall: a muffled kick, the bass, a drone. As it rises the filter opens, the claps, the hats and the stab come in, until it is wide open and raw. At the very top the house dries out into minimal techno: a dry kick, a shaker, a rim, one short bass note on the off and a single blip echoing. Then it all goes back, and closes again.
 
 ## Sibling of
 
