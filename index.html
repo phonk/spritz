@@ -220,6 +220,8 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       const delayOut = g(0.55);
       this.pan = ac.createStereoPanner ? ac.createStereoPanner() : g(1);
       this.loopOut.connect(this.delaySend);
+      /* the top of the tide: a short dub chord, dark, mostly heard in its echo */
+      this.chordBus = g(0); { const lp = bq('lowpass', 900, 1.5); this.chordBus.connect(lp); const dry = g(0.55); lp.connect(dry); dry.connect(this.duck); const ws = g(1); lp.connect(ws); ws.connect(this.delaySend); }
       this.delaySend.connect(this.delay);
       this.delay.connect(fbHP); fbHP.connect(this.fbLP); this.fbLP.connect(this.fb); this.fb.connect(this.delay);
       this.delay.connect(delayOut); delayOut.connect(this.pan); this.pan.connect(this.duck);
@@ -313,6 +315,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       const m = mk();
       this.padOut.gain.setTargetAtTime(own * lerp(1, 0.25, ss(0.3, 0.7, x)) * (1 - 0.6 * m), t, tau);
       this.loopOut.gain.setTargetAtTime(own * (tr.hasStab ? 0.8 * ss(0.45, 0.75, x) : 0) * (1 - m), t, tau);
+      this.chordBus.gain.setTargetAtTime(own * m, t, tau);
       this.delay.delayTime.setTargetAtTime(tr.delaySteps * sd, t, 0.6);
     }
     playStep(bar, s, t, sd) {
@@ -341,6 +344,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
         if (low && !tr.hatsOff.has(ph)) this.shaker(mt, M.shake * (s % 4 === 2 ? 1 : s % 2 ? 0.45 : 0.7) * rnd(0.75, 1) * m);
         if (low && M.rim[(rb % 2) * 16 + s] && chance(0.92)) this.rim(mt, m);
         if (own && low && M.bass[s]) this.mbass(mt, sd, tr, M.bass[s], m);
+        if (own && M.chord[(rb % 4) * 16 + s] && chance(0.9)) this.dubChord(mt, tr);
       }
     }
     shaker(t, lv) {
@@ -355,6 +359,14 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       for (const f of [455, 1700]) { const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.connect(bp); o.start(t); o.stop(t + 0.08); }
       bp.connect(gn); gn.connect(this.drum); { const s2 = this.g(0.25); gn.connect(s2); s2.connect(this.roomIn); }
       events.push({ t, kind: 'pulse', vel: 0.35 });
+    }
+    /* the dub chord: a minor seventh, a short soft attack, cut off at once; the echo does the rest */
+    dubChord(t, tr) {
+      const gn = ac.createGain(), len = 0.09;
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.05, t + 0.006); gn.gain.setTargetAtTime(0, t + len, 0.03);
+      for (const iv of [0, 3, 7, 10]) for (const d of [-6, 6]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(tr.base + iv); o.detune.value = d; o.connect(gn); o.start(t); o.stop(t + len + 0.3); }
+      gn.connect(this.chordBus);
+      events.push({ t, kind: 'stab', vel: 0.5, d: this.delay.delayTime.value, fb: this.fb.gain.value });
     }
     /* the minimal bass: one note, short and round, on the off */
     mbass(t, sd, tr, n, lv) {
@@ -478,7 +490,9 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
         const rim = new Array(32).fill(0), bass = new Array(16).fill(0);
         for (const k of pick([[3, 11, 22, 27], [6, 14, 19, 30], [3, 10, 13, 19, 26], [7, 12, 23, 28]])) rim[k] = 1;
         for (const k of pick([[2, 6, 10, 14], [2, 3, 10, 11], [2, 7, 10, 15], [3, 6, 11, 14]])) bass[k] = pick([0, 0, 0, 12, 7]);
-        return { rim, bass, shake: rnd(0.1, 0.14), swing: rnd(0.04, 0.14) };
+        const chord = new Array(64).fill(0);
+        for (const k of pick([[6, 38], [10, 42], [3, 35, 51], [14, 30, 46]])) chord[k] = 1;
+        return { rim, bass, chord, shake: rnd(0.1, 0.14), swing: rnd(0.04, 0.14) };
       })()
     };
   }
