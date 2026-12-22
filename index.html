@@ -92,7 +92,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
     <label>mid <input type="range" id="sMid" min="-9" max="9" step="0.5" value="0"></label>
     <label>high <input type="range" id="sHigh" min="-9" max="9" step="0.5" value="0"></label>
   </div>
-  <footer class="foot"><a href="https://github.com/phonk/spritz">source on github</a><span aria-hidden="true">·</span><a href="https://phonk.github.io/" target="_blank" rel="noopener">phonk</a><span aria-hidden="true">·</span><span class="nb"><a href="https://alessandrobonino.com/" target="_blank" rel="noopener">alessandro bonino</a><span aria-hidden="true">·</span><span id="ver" title="Version of this page">v7</span></span></footer>
+  <footer class="foot"><a href="https://github.com/phonk/spritz">source on github</a><span aria-hidden="true">·</span><a href="https://phonk.github.io/" target="_blank" rel="noopener">phonk</a><span aria-hidden="true">·</span><span class="nb"><a href="https://alessandrobonino.com/" target="_blank" rel="noopener">alessandro bonino</a><span aria-hidden="true">·</span><span id="ver" title="Version of this page">v8</span></span></footer>
 </div>
 
 <script>
@@ -132,6 +132,8 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
   let ac = null, mix, master, bed, noiseBuf, crackleBuf, irBuf;
   let decks = [], cur = 0, curL = 96, curT = 16, trackNo = 0;
   let step = 0, nextTime = 0, baseBpm = 114, t0 = 0, bpmNow = 114;
+  /* on phones the room is shorter and the saturators are not oversampled: a phone that finds the page too heavy throws it away */
+  const LITE = window.matchMedia('(pointer: coarse)').matches;
   let playing = false, worker = null, fallbackTimer = null, silentEl = null;
   let eqLow = null, eqMid = null, eqHigh = null, vol = null;
   /* the sound panel remembers its settings on this device */
@@ -190,7 +192,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       this.out = g(0); this.lp = bq('lowpass', 18000, 0.7); this.pre = g(1);
       /* glue: the whole record is squeezed and dirtied a little, the way it was */
       const glue = ac.createDynamicsCompressor(); glue.threshold.value = -20; glue.knee.value = 6; glue.ratio.value = 3.5; glue.attack.value = 0.006; glue.release.value = 0.12;
-      const grit = ac.createWaveShaper(); grit.curve = tanhCurve(1.0, 0.9); grit.oversample = '2x';
+      const grit = ac.createWaveShaper(); grit.curve = tanhCurve(1.0, 0.9); grit.oversample = LITE ? 'none' : '2x';
       const glueOut = g(0.8);
       this.pre.connect(glue); glue.connect(grit); grit.connect(glueOut); glueOut.connect(this.lp); this.lp.connect(this.out); this.out.connect(mix);
       /* the drums and the music each go through their own filter: the tide opens them */
@@ -241,7 +243,8 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       this.inAt = { t, dur: first ? 3 * barDur : fade, fdur: first ? 8 * barDur : fade, f0: first ? 300 : 220, sd: barDur / 16 }; this.outAt = null;
       if (!dry) this.sound(t);
     }
-    sound(t) {
+    /* keep: the voices are already sounding, only the levels and the filters are put back in place */
+    sound(t, keep) {
       const tr = this.track; if (!tr) return;
       const a = this.inAt, o = this.out.gain, f = this.lp.frequency, p = clamp((t - a.t) / a.dur, 0, 1), q = clamp((t - a.t) / a.fdur, 0, 1);
       o.cancelScheduledValues(t); o.setValueAtTime(Math.max(0.0001, p), t); if (p < 1) o.linearRampToValueAtTime(1, a.t + a.dur);
@@ -251,7 +254,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       this.fbLP.frequency.setValueAtTime(tr.fbTone, t);
       this.delaySend.gain.setValueAtTime(tr.delaySend, t); this.revSend.gain.setValueAtTime(tr.revSend, t);
       this.loopF.Q.setValueAtTime(tr.loopQ, t);
-      withRng(stream(mix32(K, 9000 + this.serial)), () => this.startVoices(t));
+      if (!keep) withRng(stream(mix32(K, 9000 + this.serial)), () => this.startVoices(t));
       if (this.outAt) this.fadeOut(t);
     }
     /* the drone: root, fifth and octave, slow, quiet, no third to clash with anything */
@@ -545,13 +548,42 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
     decks.forEach(d => { d.sound(now); d.settle(bar, now, sd); });
     if (c.track) events.push({ t: now, kind: 'bar', bpm: bpmNow, key: KEYS[c.track.root] + ' min' + (other.track ? ' → ' + KEYS[other.track.root] + ' min' : ''), track: trackNo, rel: bar - c.startBar, L: curL, dur: sd * 16, x });
   }
+  /* the page was held up and the written music ran out. what was missed is not played late in a heap: it is worked out silently,
+     as when tuning in, and the decks carry on from now. a deck still on the same track keeps its voices */
+  let slow = 0, lastTick = 0, running = true;
+  const retune = now => { decks.forEach(d => d.retire(now)); events.length = 0; tuneIn(); };
+  function catchUp(now) {
+    const was = decks.map(d => ({ serial: d.serial, live: d.live.slice() }));
+    dry = true; while (nextTime < now + 0.12 && nextTime - t0 < TIDE) advance(); dry = false;
+    const sd = 60 / bpmNow / 4, bar = Math.floor((step - 1) / 16);
+    decks.forEach((d, i) => {
+      if (d.track && d.serial === was[i].serial) d.sound(now, true);
+      else { was[i].live.forEach(n => { try { n.stop(now + 0.05); } catch (e) {} }); if (d.track) d.sound(now); }
+      d.settle(bar, now, sd);
+    });
+    events.length = 0;
+  }
   function tick() {
-    if (!playing || !ac || ac.state !== 'running') return;
-    const now = ac.currentTime;
-    if (now - t0 >= TIDE || nextTime < now - 2) {   /* the tide is over, or we lost the thread: the old decks die away and we tune in again */
-      decks.forEach(d => d.retire(now)); events.length = 0; tuneIn();
+    if (!playing || !ac) return;
+    /* the phone can hold the sound without asking: a call, another app, its own mood. we do not give up: we keep asking for it back */
+    if (ac.state !== 'running') {
+      running = false;
+      ac.resume().catch(() => {}); if (silentEl && silentEl.paused) silentEl.play().catch(() => {});
+      return;
     }
-    const ahead = document.hidden ? 1.8 : 0.3;
+    const now = ac.currentTime;
+    /* while the sound was held its clock stood still and the world's did not: if the two have come apart, we tune in again */
+    const apart = Math.abs((Date.now() / 1000 - K * TIDE) - (now - t0)) > (running ? 1 : 0.25);
+    running = true;
+    if (apart) retune(now);
+    else if (now - t0 >= TIDE) retune(now);   /* the tide is over: the old decks die away and we tune in to the next */
+    else if (nextTime < now - 0.2) catchUp(now);
+    /* with the screen off the phone wakes this page rarely, and how rarely depends on the phone. so there the music is written out
+       well ahead: at least five seconds, and three times the longest sleep seen so far, up to ten */
+    const wall = performance.now();
+    if (!document.hidden) slow = 0; else if (lastTick) slow = Math.max(slow * 0.97, (wall - lastTick) / 1000);
+    lastTick = wall;
+    const ahead = document.hidden ? clamp(2 + 3 * slow, 5, 10) : 0.4;
     while (nextTime < now + ahead && nextTime - t0 < TIDE) advance();
     if (events.length > 400) events.splice(0, events.length - 400);
   }
@@ -583,8 +615,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
   async function onReturn() {
     if (document.hidden || !playing || !ac || ac.state === 'running') return;
     const c = ac;
-    if (await resumeSoon(c, 400) && c.state === 'running') return;
-    if (playing && ac === c) stop();
+    await resumeSoon(c, 400);   /* if the phone will not give the sound back yet, the clock keeps asking */
   }
   document.addEventListener('visibilitychange', onReturn);
   window.addEventListener('pageshow', onReturn); window.addEventListener('focus', onReturn);
@@ -598,7 +629,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
       silentEl.play().catch(() => {});
     } catch (e) {}
     media(true);
-    noiseBuf = makeNoise(2); crackleBuf = makeCrackle(5); irBuf = makeImpulse(6);
+    noiseBuf = makeNoise(2); crackleBuf = makeCrackle(5); irBuf = makeImpulse(LITE ? 3 : 6);
     master = ac.createGain(); master.gain.value = 0;
     const comp = ac.createDynamicsCompressor();
     comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.01; comp.release.value = 0.25;
@@ -608,7 +639,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
     [[0.45, 0.0009], [0.11, 0.002], [7.3, 0.00005]].forEach(([f, d]) => {
       const o = ac.createOscillator(), og = ac.createGain(); o.frequency.value = f; og.gain.value = d; o.connect(og); og.connect(td.delayTime); o.start();
     });
-    const ts = ac.createWaveShaper(); ts.curve = tanhCurve(1.6, 0.72); ts.oversample = '2x';
+    const ts = ac.createWaveShaper(); ts.curve = tanhCurve(1.6, 0.72); ts.oversample = LITE ? 'none' : '2x';
     const tl = ac.createBiquadFilter(); tl.type = 'lowpass'; tl.frequency.value = 9000; tl.Q.value = -3;
     const tb = ac.createBiquadFilter(); tb.type = 'peaking'; tb.frequency.value = 90; tb.Q.value = 0.9; tb.gain.value = 2.5;
     const th = ac.createBiquadFilter(); th.type = 'highpass'; th.frequency.value = 24; th.Q.value = 0.5;
@@ -632,7 +663,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
     { const f = flt('highpass', 900), l = lvl(0.04); src(crackleBuf, 0).connect(f); f.connect(l); l.connect(bed); }
     { const f = flt('lowpass', 150), l = lvl(0.2); src(noiseBuf, 0.7).connect(f); f.connect(l); l.connect(bed); }
 
-    events.length = 0;
+    events.length = 0; slow = 0; lastTick = 0; running = true;
     tuneIn();
     playing = true;
     try {
