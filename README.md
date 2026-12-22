@@ -4,7 +4,7 @@
 
 A radio with one programme, raw filtered french house in the spirit of the late nineties. It is always on air, and whoever tunes in, anywhere, hears the same bar of the same track at the same moment. There is no stream and no server: everything is synthesized in real time, in your browser. One HTML file, no samples, no dependencies, no install.
 
-**▶ Tune in: [phonk.github.io/leggerissima](https://phonk.github.io/leggerissima/)**
+**▶ Tune in: [alessandrobonino.com/leggerissima](https://alessandrobonino.com/leggerissima/)**
 
 ![Leggerissima](screenshot.png)
 
