@@ -92,7 +92,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
     <label>mid <input type="range" id="sMid" min="-9" max="9" step="0.5" value="0"></label>
     <label>high <input type="range" id="sHigh" min="-9" max="9" step="0.5" value="0"></label>
   </div>
-  <footer class="foot"><a href="https://github.com/phonk/spritz">source on github</a><span aria-hidden="true">·</span><a href="https://phonk.github.io/" target="_blank" rel="noopener">phonk</a><span aria-hidden="true">·</span><span class="nb"><a href="https://alessandrobonino.com/" target="_blank" rel="noopener">alessandro bonino</a><span aria-hidden="true">·</span><span id="ver" title="Version of this page">v11</span></span></footer>
+  <footer class="foot"><a href="https://github.com/phonk/spritz">source on github</a><span aria-hidden="true">·</span><a href="https://phonk.github.io/" target="_blank" rel="noopener">phonk</a><span aria-hidden="true">·</span><span class="nb"><a href="https://alessandrobonino.com/" target="_blank" rel="noopener">alessandro bonino</a><span aria-hidden="true">·</span><span id="ver" title="Version of this page">v12</span></span></footer>
 </div>
 
 <script>
@@ -464,8 +464,10 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
   }
   function mutate(p) {
     const on = []; p.forEach((v, i) => { if (v > 0) on.push(i); });
+    /* when every step it may add is already taken there is nothing to add: without this check the page looked for one forever */
+    const steps = [2, 3, 6, 7, 10, 11, 14, 15, 0, 8];
     if (on.length > 2 && chance(0.5)) p[pick(on)] = 0;
-    else { let s; do { s = pick([2, 3, 6, 7, 10, 11, 14, 15, 0, 8]); } while (p[s] > 0 && on.length < 15); p[s] = rnd(0.5, 1); }
+    else if (steps.some(s => !(p[s] > 0))) { let s; do { s = pick(steps); } while (p[s] > 0 && on.length < 15); p[s] = rnd(0.5, 1); }
   }
   function newTrack(prevRoot) {
     const root = prevRoot == null ? Math.floor(RNG() * 12) : (prevRoot + pick([0, 0, 7, 5])) % 12;
