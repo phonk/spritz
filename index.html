@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="spritz: a radio with one programme, filtered french house, the same for everyone who tunes in.">
+<meta name="description" content="Leggerissima: a radio with one programme, filtered french house, the same for everyone who tunes in.">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 <meta name="claude:viewport-fit-sides" content="cover">
-<title>spritz</title>
+<title>Leggerissima</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600&display=swap">
 <style>
 /* Layout: one quiet column of words over a full-screen drawing. There is nothing to set: the whole middle of the page tunes in and out. Top right, the number of the tide on air and how far into its half hour it is, the same on every screen. The drawing is a record, cut while it plays. */
@@ -79,8 +79,8 @@ h1{font-weight:600;font-size:2.1rem;line-height:1;letter-spacing:0}
 <div class="wrap">
   <header>
     <div class="titleblock">
-      <h1>spritz</h1>
-      <span class="tag">an endless flow of filtered house</span>
+      <h1>Leggerissima</h1>
+      <span class="tag">roba da aperitivi e altre frivolezze</span>
     </div>
     <div class="side">
       <span id="clock">00:00</span>
@@ -643,7 +643,7 @@ h1{font-weight:600;font-size:2.1rem;line-height:1;letter-spacing:0}
     if (!('mediaSession' in navigator)) return;
     try {
       if (on) {
-        navigator.mediaSession.metadata = new MediaMetadata({ title: 'spritz', artist: 'an endless flow of filtered house' });
+        navigator.mediaSession.metadata = new MediaMetadata({ title: 'Leggerissima', artist: 'roba da aperitivi e altre frivolezze' });
         navigator.mediaSession.setActionHandler('play', () => { if (!playing) start(); });
         navigator.mediaSession.setActionHandler('pause', () => { if (playing) stop(); });
         navigator.mediaSession.setActionHandler('stop', () => { if (playing) stop(); });
