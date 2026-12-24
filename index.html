@@ -28,7 +28,7 @@ h1{font-weight:300;font-size:1.5rem;letter-spacing:-.01em;margin:0}
 .titleblock{display:flex;flex-direction:column;gap:2px}
 .tag{font-size:.78rem;color:var(--mute);letter-spacing:.02em}
 #clock{color:var(--mute);font-size:.95rem}
-.side{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.side{display:flex;white-space:nowrap;flex-direction:column;align-items:flex-end;gap:2px}
 #tideNo{font-size:.78rem;color:var(--mute);letter-spacing:.02em}
 
 .stage{display:block;width:100%;flex:1;min-height:36vh;position:relative;-webkit-tap-highlight-color:transparent}
@@ -80,7 +80,7 @@ h1{font-weight:600;font-size:2.1rem;line-height:1;letter-spacing:0}
   <header>
     <div class="titleblock">
       <h1>Leggerissima</h1>
-      <span class="tag">roba da aperitivi e altre frivolezze</span>
+      <span class="tag">roba da aperitivi, cocktail e altre frivolezze</span>
     </div>
     <div class="side">
       <span id="clock">00:00</span>
@@ -105,7 +105,7 @@ h1{font-weight:600;font-size:2.1rem;line-height:1;letter-spacing:0}
     <label>mid <input type="range" id="sMid" min="-9" max="9" step="0.5" value="0"></label>
     <label>high <input type="range" id="sHigh" min="-9" max="9" step="0.5" value="0"></label>
   </div>
-  <footer class="foot"><a href="https://github.com/phonk/spritz">source on github</a><span aria-hidden="true">·</span><a href="https://phonk.github.io/" target="_blank" rel="noopener">phonk</a><span aria-hidden="true">·</span><span class="nb"><a href="https://alessandrobonino.com/" target="_blank" rel="noopener">alessandro bonino</a><span aria-hidden="true">·</span><span id="ver" title="Version of this page">v12</span></span></footer>
+  <footer class="foot"><a href="https://github.com/phonk/spritz">source on github</a><span aria-hidden="true">·</span><a href="https://phonk.github.io/" target="_blank" rel="noopener">phonk</a><span aria-hidden="true">·</span><span class="nb"><a href="https://alessandrobonino.com/" target="_blank" rel="noopener">alessandro bonino</a><span aria-hidden="true">·</span><span id="ver" title="Version of this page">v13</span></span></footer>
 </div>
 
 <script>
@@ -643,7 +643,7 @@ h1{font-weight:600;font-size:2.1rem;line-height:1;letter-spacing:0}
     if (!('mediaSession' in navigator)) return;
     try {
       if (on) {
-        navigator.mediaSession.metadata = new MediaMetadata({ title: 'Leggerissima', artist: 'roba da aperitivi e altre frivolezze' });
+        navigator.mediaSession.metadata = new MediaMetadata({ title: 'Leggerissima', artist: 'roba da aperitivi, cocktail e altre frivolezze' });
         navigator.mediaSession.setActionHandler('play', () => { if (!playing) start(); });
         navigator.mediaSession.setActionHandler('pause', () => { if (playing) stop(); });
         navigator.mediaSession.setActionHandler('stop', () => { if (playing) stop(); });
